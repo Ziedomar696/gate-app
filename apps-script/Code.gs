@@ -1277,6 +1277,28 @@ function parseNid_(n) {
  * البطاقة المصري: سطرين للاسم (الاسم الأول، وبعده باقي الاسم) وبعدهم سطرين للعنوان،
  * وآخر سطر في العنوان فيه المركز/القسم والمحافظة. بنمسك في السطر ده ونعدّ لورا.
  */
+/**
+ * القراية الآلية بتلخبط بين ٥ و ٠ (الخمسة دايرة والصفر نقطة)، فالتاريخ اللي جوه الرقم بيطلع غلط
+ * (زي شهر 00). بنجرّب نبدّل ٠↔٥ في خانات تاريخ الميلاد بس (أقل تبديل)، ولو طلع رقم واحد بس صحيح بناخده.
+ */
+function fixNidDigits_(n) {
+  n = String(n || '');
+  if (!/^\d{14}$/.test(n)) return '';
+  const pos = [];
+  for (let i = 1; i <= 6; i++) if (n[i] === '0' || n[i] === '5') pos.push(i);
+  const swap = function (c, i) { return c.slice(0, i) + (c[i] === '0' ? '5' : '0') + c.slice(i + 1); };
+  let level = [n];
+  for (let step = 1; step <= 2; step++) {
+    const next = {}, ok = {};
+    level.forEach(function (c) { pos.forEach(function (i) { const v = swap(c, i); if (v !== n) next[v] = 1; if (v !== n && parseNid_(v)) ok[v] = 1; }); });
+    const good = Object.keys(ok);
+    if (good.length === 1) return good[0];
+    if (good.length > 1) return '';
+    level = Object.keys(next);
+  }
+  return '';
+}
+
 function parseIdText_(text) {
   const raw = String(text || '');
   const latin = latinDigits_(raw);
@@ -1293,6 +1315,7 @@ function parseIdText_(text) {
   };
   let nid = pick(false) || pick(true);
   if (!nid) nid = (latin.replace(/[ \t]/g, '').match(/\d{14}/) || [''])[0];
+  if (nid && !parseNid_(nid)) nid = fixNidDigits_(nid) || nid;
 
   const skip = /(جمهوري[ةه]|مصر العربي[ةه]|بطاق[ةه]|تحقيق|الشخصي[ةه]|الرقم القومي|وزار[ةه]|الداخلي[ةه]|مصلح[ةه]|الأحوال|الاحوال|المدني[ةه])/;
   const lines = raw.split(/\r?\n/)

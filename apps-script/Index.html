@@ -764,7 +764,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     } else {
       inp.classList.remove("flag");
       box.innerHTML = ["مواليد " + p.dob, p.gender, "محافظة الميلاد: " + p.gov, "السن " + p.age].map(function(t){ return '<span class="chip">'+esc(t)+'</span>'; }).join("") + (p.age < 18 ? '<span class="chip bad">أقل من ١٨ سنة</span>' : "") +
-        (n.slice(7, 9) === "88" ? '<span class="chip bad">الرقم القومي بيقول «مواليد خارج مصر» — نادر وغالبًا الرقم اتقرا غلط. قارن الرقم ده بالبطاقة رقم رقم.</span>' : "");
+        (n.slice(7, 9) === "88" ? '<span class="chip bad">الرقم القومي بيقول «مواليد خارج مصر» (الرقمين الـ٨ والـ٩ = 88). قارنه بالبطاقة: لو مطابق يبقى صح وعلّم تحت إنك راجعته، ولو مختلف صلّحه.</span>' : "");
     }
     var abroad = !!p && n.slice(7, 9) === "88";
     $("#abroadRow").hidden = !abroad; if(!abroad) $("#abroadOk").checked = false;
