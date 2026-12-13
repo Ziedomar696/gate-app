@@ -251,7 +251,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     </div>
 
     <section class="shift" aria-label="بيانات الوردية">
-      <div class="f"><span>فرد الأمن (بيتسجل تلقائي من الحساب)</span><div class="guardbox" id="guardName"></div></div>
+      <div class="f" hidden><span>فرد الأمن (بيتسجل تلقائي من الحساب)</span><div class="guardbox" id="guardName"></div></div>
       <label class="f">البوابة
         <select id="sector"></select>
       </label>
@@ -716,8 +716,11 @@ dialog form{padding:16px;display:grid;gap:12px}
 
   function fillGateSelects(){
     var sel = $("#sector"), saved = store.get("gate.sector");
-    sel.innerHTML = MYGATES.map(function(g){ return "<option>"+esc(g)+"</option>"; }).join("") || '<option value="">مفيش بوابات متاحة لحسابك</option>';
+    // لو الحساب على أكتر من بوابة (مدير/إعمار/إدارة): «كل البوابات» بتعرض أرقام وحركات الكل
+    sel.innerHTML = (MYGATES.length > 1 ? '<option value="">كل البوابات</option>' : "") +
+      (MYGATES.map(function(g){ return "<option>"+esc(g)+"</option>"; }).join("") || '<option value="">مفيش بوابات متاحة لحسابك</option>');
     if(MYGATES.indexOf(saved) >= 0) sel.value = saved;
+    else if(MYGATES.length > 1) sel.value = "";
     sel.disabled = MYGATES.length < 2;
     var opts = '<option value="">كل البوابات</option>' + MYGATES.map(function(g){ return "<option>"+esc(g)+"</option>"; }).join("");
     ["#rpGate"].forEach(function(id){ var s = $(id), cur = s.value; s.innerHTML = opts; s.value = MYGATES.indexOf(cur) >= 0 ? cur : ""; });
@@ -995,6 +998,7 @@ dialog form{padding:16px;display:grid;gap:12px}
       company: getReason($("#company"), $("#companyOther")), notes: $("#notes").value.trim(),
       plate: ""
     };
+    if(!entry.sector){ toast("اختار البوابة اللي هتسجّل عليها الأول (مش «كل البوابات»)."); $("#sector").focus(); return; }
     if($("#hasCar").checked){
       entry.plate = plateNorm($("#plate").value);
       if(!/\d/.test(entry.plate) || !/[ء-ي]/.test(entry.plate)){ toast("اكتب رقم اللوحة كامل (حروف وأرقام)، أو شيل علامة «معاه مركبة»."); $("#plate").focus(); return; }
