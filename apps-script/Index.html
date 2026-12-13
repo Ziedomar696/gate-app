@@ -237,9 +237,9 @@ dialog form{padding:16px;display:grid;gap:12px}
   <div class="late-banner" id="lateBanner" role="alert" hidden></div>
 
   <nav class="tabs" id="tabs" role="tablist" hidden>
-    <button role="tab" data-view="gate" aria-selected="true">البوابة</button>
+    <button role="tab" data-view="gate" aria-selected="true" data-roles="admin,manager,emaar,gate">البوابة</button>
     <button role="tab" data-view="reports" data-roles="admin,manager,emaar">التقارير</button>
-    <button role="tab" data-view="bans" data-roles="admin,manager,emaar">العربيات الممنوعة</button>
+    <button role="tab" data-view="bans" data-roles="admin,manager,emaar,outer">العربيات الممنوعة</button>
     <button role="tab" data-view="users" data-roles="admin">المستخدمين والبوابات</button>
   </nav>
 
@@ -391,6 +391,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     </section>
     <section class="card">
       <h2>العربيات الممنوعة دلوقتي <span class="chip" id="banCount"></span></h2>
+      <label class="f">دوّر برقم اللوحة<input id="banSearch" type="search" placeholder="اكتب أي جزء من الرقم أو الحروف"></label>
       <div id="banList"></div>
     </section>
   </section>
@@ -414,6 +415,15 @@ dialog form{padding:16px;display:grid;gap:12px}
         <button class="solid" type="submit">إضافة</button>
       </form>
       <p class="hint">البوابة الموقوفة بتختفي من التسجيل، بس حركتها القديمة بتفضل في السجل والتقارير.</p>
+    </section>
+    <section class="card">
+      <h2>البوابات الخارجية</h2>
+      <div class="gate-list" id="outerList"></div>
+      <form class="bar-row" id="outerForm">
+        <label class="f grow">بوابة خارجية جديدة<input id="newOuter" placeholder="مثال: البوابة الرئيسية"></label>
+        <button class="solid" type="submit">إضافة</button>
+      </form>
+      <p class="hint">مداخل القرية. حساب «بوابة خارجية» بيتربط بواحدة منهم، وبيشوف العربيات الممنوعة بس.</p>
     </section>
     <section class="card">
       <h2>أسباب الدخول</h2>
@@ -461,7 +471,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     <label class="f">الاسم<input id="uName" placeholder="مثال: محمود عبد الله"></label>
     <label class="f">اسم المستخدم (إنجليزي صغير أو أرقام)<input id="uUser" dir="ltr" autocapitalize="none" spellcheck="false" placeholder="verona1"></label>
     <label class="f">الدور
-      <select id="uRole"><option value="gate">فرد أمن</option><option value="manager">مدير</option><option value="emaar">مشرف أمن إعمار</option><option value="admin">الإدارة</option></select>
+      <select id="uRole"><option value="gate">فرد أمن</option><option value="manager">مدير</option><option value="emaar">مشرف أمن إعمار</option><option value="outer">بوابة خارجية</option><option value="admin">الإدارة</option></select>
     </label>
     <div class="f" style="display:grid;gap:6px;font-size:12.5px;color:var(--muted)">
       <span id="uGatesLbl">البوابة</span>
@@ -478,6 +488,17 @@ dialog form{padding:16px;display:grid;gap:12px}
   </form>
 </dialog>
 
+<dialog id="askDlg">
+  <form method="dialog" id="askForm">
+    <h2 id="askTitle"></h2>
+    <p class="hint" id="askText"></p>
+    <label class="f" id="askInRow">الاسم الجديد<input id="askIn" autocomplete="off"></label>
+    <div class="actions">
+      <button class="primary" id="askOk" value="ok">تمام</button>
+      <button class="ghost" value="cancel" formnovalidate>إلغاء</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="pwDlg">
   <form method="dialog" id="pwForm">
     <h2>تغيير كلمة السر</h2>
@@ -526,7 +547,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     set: function(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
   };
   var GOV = {"01":"القاهرة","02":"الإسكندرية","03":"بورسعيد","04":"السويس","11":"دمياط","12":"الدقهلية","13":"الشرقية","14":"القليوبية","15":"كفر الشيخ","16":"الغربية","17":"المنوفية","18":"البحيرة","19":"الإسماعيلية","21":"الجيزة","22":"بني سويف","23":"الفيوم","24":"المنيا","25":"أسيوط","26":"سوهاج","27":"قنا","28":"أسوان","29":"الأقصر","31":"البحر الأحمر","32":"الوادي الجديد","33":"مطروح","34":"شمال سيناء","35":"جنوب سيناء","88":"مواليد خارج مصر"};
-  var ROLE_LABEL = { admin: "الإدارة", manager: "مدير", emaar: "مشرف أمن إعمار", gate: "فرد أمن" };
+  var ROLE_LABEL = { admin: "الإدارة", manager: "مدير", emaar: "مشرف أمن إعمار", gate: "فرد أمن", outer: "بوابة خارجية" };
   function canBan(){ return ME && (ME.role === "admin" || ME.role === "emaar"); }
   var REASONS = [], COMPANIES = [], ALERT_H = 8;
   function fillList(sel, other, list, current, first, otherLbl){
@@ -678,11 +699,18 @@ dialog form{padding:16px;display:grid;gap:12px}
       b.hidden = !ok; if(ok) visible++;
     });
     $("#tabs").hidden = visible < 2;
+    clearInterval(timer);
+    // البوابة الخارجية: العربيات الممنوعة بس، والقايمة بتتحدّث لوحدها كل ٣٠ ثانية
+    if(ME.role === "outer"){
+      $("#meRole").textContent = "بوابة خارجية" + (ME.gates && ME.gates[0] ? " — " + ME.gates[0] : "");
+      showView("bans");
+      timer = setInterval(function(){ if(!document.hidden && !$("#viewBans").hidden) loadBans(true); }, 30000);
+      return;
+    }
     fillGateSelects();
     if(!$("#logDay").value) $("#logDay").value = dayKey(new Date());
     showView("gate");
     refresh();
-    clearInterval(timer);
     timer = setInterval(function(){ if(!document.hidden && !$("#viewGate").hidden) refresh(); }, 30000);
   }
 
@@ -873,13 +901,19 @@ dialog form{padding:16px;display:grid;gap:12px}
   }
   $("#plate").addEventListener("input", function(){ clearTimeout(banT); banT = setTimeout(plateBanCheck, 400); });
   $("#hasCar").addEventListener("change", plateBanCheck);
-  function loadBans(){
+  function loadBans(quiet){
     $("#banCard").hidden = !canBan();
-    $("#banList").innerHTML = '<div class="empty">بيحمّل…</div>';
-    run("bannedList", TOKEN).then(drawBans).catch(function(err){ toast(errMsg(err)); });
+    if(!quiet) $("#banList").innerHTML = '<div class="empty">بيحمّل…</div>';
+    run("bannedList", TOKEN).then(drawBans).catch(function(err){ if(!quiet) toast(errMsg(err)); });
   }
-  function drawBans(list){
-    $("#banCount").textContent = list.length;
+  var BANS = [];
+  function banKey(p){ return plateNorm(p).replace(/\s+/g, ""); }
+  $("#banSearch").addEventListener("input", function(){ drawBans(BANS); });
+  function drawBans(all){
+    BANS = all || [];
+    var q = banKey($("#banSearch").value), list = q ? BANS.filter(function(b){ return banKey(b.plate).indexOf(q) >= 0; }) : BANS;
+    $("#banCount").textContent = BANS.length;
+    if(q && !list.length){ $("#banList").innerHTML = '<div class="empty">✅ الرقم ده مش ممنوع.</div>'; return; }
     $("#banList").innerHTML = list.length ? '<div class="tablewrap"><table><thead><tr><th>رقم اللوحة</th><th>السبب</th><th>منعها</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
       list.map(function(b){ return '<tr><td><span class="plate">'+esc(b.plate)+'</span></td><td>'+esc(b.reason || "—")+'</td><td>'+esc(b.by)+'</td><td class="num">'+esc(b.date)+'</td><td>'+(canBan() ? '<button class="sm" type="button" data-unban="'+esc(b.plate)+'">فك المنع</button>' : '')+'</td></tr>'; }).join("") +
       '</tbody></table></div>' : '<div class="empty">مفيش عربيات ممنوعة.</div>';
@@ -1181,21 +1215,65 @@ dialog form{padding:16px;display:grid;gap:12px}
     run("adminData", TOKEN).then(function(d){ admin = d; drawAdmin(); }).catch(function(err){ toast(errMsg(err)); });
     run("permitsAdmin", TOKEN).then(drawPermits).catch(function(){});
   }
+  var KIND_LBL = { gate: "البوابة", outer: "البوابة الخارجية", reason: "السبب", company: "الشركة" };
+  function itemBtns(kind, name){
+    return '<button class="sm ghost" type="button" data-kind="'+kind+'" data-ren="'+esc(name)+'">تعديل</button>' +
+      '<button class="sm danger" type="button" data-kind="'+kind+'" data-del="'+esc(name)+'">مسح</button>';
+  }
+  /** نافذة سؤال: لو input بيرجع النص، غير كده true. الإلغاء بيرجع null. */
+  function ask(o){
+    return new Promise(function(res){
+      var d = $("#askDlg");
+      $("#askTitle").textContent = o.title; $("#askText").textContent = o.text || "";
+      $("#askInRow").hidden = !o.input; $("#askIn").value = o.value || "";
+      $("#askOk").textContent = o.ok || "تمام"; $("#askOk").className = o.danger ? "danger" : "primary";
+      d.returnValue = "";
+      d.onclose = function(){ d.onclose = null; res(d.returnValue === "ok" ? (o.input ? $("#askIn").value.trim() : true) : null); };
+      d.showModal();
+      if(o.input) setTimeout(function(){ $("#askIn").select(); }, 30);
+    });
+  }
+  function listAction(e){
+    var b = e.target.closest("button[data-ren],button[data-del]"); if(!b) return;
+    var kind = b.getAttribute("data-kind"), del = b.hasAttribute("data-del");
+    var name = b.getAttribute(del ? "data-del" : "data-ren"), lbl = KIND_LBL[kind];
+    var gateish = kind === "gate" || kind === "outer";
+    var q = del
+      ? ask({ title: "مسح " + lbl + ": " + name, ok: "مسح", danger: true,
+          text: "هيتشال من القايمة خالص. الحركات القديمة اللي عليه بتفضل زي ما هي في السجل." + (gateish ? " لو عليه حسابات لازم تغيّرهم الأول." : "") + " لو عايز توقفه مؤقتًا استخدم «إيقاف» بدل المسح." })
+      : ask({ title: "تعديل " + lbl, input: true, value: name, ok: "حفظ",
+          text: "الاسم الجديد هيتغيّر كمان في الحركات القديمة في السجل" + (gateish ? " وفي الحسابات اللي عليها" : "") + "." });
+    q.then(function(v){
+      if(!v || (!del && v === name)) return;
+      busy(b, true);
+      var p = del ? run("deleteListItem", TOKEN, kind, name) : run("renameListItem", TOKEN, kind, name, v);
+      p.then(function(d){
+        admin = d; drawAdmin(); refreshGates();
+        if(kind === "company") run("permitsAdmin", TOKEN).then(drawPermits).catch(function(){});
+        toast(del ? "اتمسح: " + name : "اتغيّر لـ: " + v);
+      }).catch(function(err){ toast(errMsg(err)); busy(b, false); });
+    });
+  }
+  ["#gateList", "#outerList", "#reasonList", "#companyList"].forEach(function(id){ $(id).addEventListener("click", listAction); });
   function gatesLabel(g){ return g.indexOf("*") >= 0 ? "كل البوابات" : g.join("، "); }
   function drawAdmin(){
     $("#usersBody").innerHTML = admin.users.map(function(u){
       return "<tr><td>"+esc(u.name)+"</td><td class=\"num\">"+esc(u.username)+"</td><td>"+esc(ROLE_LABEL[u.role])+"</td><td>"+esc(gatesLabel(u.gates))+"</td>" +
         "<td>"+(u.active ? '<span class="pill in">شغال</span>' : '<span class="pill off">موقوف</span>')+"</td><td class=\"num\">"+esc(u.lastLogin || "—")+"</td>" +
-        '<td><button class="sm" type="button" data-edit="'+esc(u.username)+'">تعديل</button></td></tr>';
+        '<td style="display:flex;gap:6px"><button class="sm" type="button" data-edit="'+esc(u.username)+'">تعديل</button>' +
+        (ME && ME.username === u.username ? "" : '<button class="sm danger" type="button" data-deluser="'+esc(u.username)+'">مسح</button>') + '</td></tr>';
     }).join("") || '<tr><td colspan="7" class="empty">مفيش مستخدمين.</td></tr>';
     $("#reasonList").innerHTML = (admin.reasons || []).map(function(g){
-      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b>'+esc(g.name)+'</b><button class="sm" type="button" data-reason="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button></span>';
+      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b>'+esc(g.name)+'</b><button class="sm" type="button" data-reason="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button>'+itemBtns("reason", g.name)+'</span>';
     }).join("");
     $("#companyList").innerHTML = (admin.companies || []).map(function(g){
-      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b><bdi>'+esc(g.name)+'</bdi></b><button class="sm" type="button" data-company="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button></span>';
+      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b><bdi>'+esc(g.name)+'</bdi></b><button class="sm" type="button" data-company="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button>'+itemBtns("company", g.name)+'</span>';
     }).join("");
+    $("#outerList").innerHTML = (admin.outerGates || []).map(function(g){
+      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b>'+esc(g.name)+'</b><button class="sm" type="button" data-outer="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button>'+itemBtns("outer", g.name)+'</span>';
+    }).join("") || '<span class="hint">لسه مفيش بوابات خارجية. ضيف أول واحدة تحت.</span>';
     $("#gateList").innerHTML = admin.gates.map(function(g){
-      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b>'+esc(g.name)+'</b><button class="sm" type="button" data-gate="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button></span>';
+      return '<span class="gate-item'+(g.active ? "" : " off")+'"><b>'+esc(g.name)+'</b><button class="sm" type="button" data-gate="'+esc(g.name)+'" data-on="'+(g.active ? "0" : "1")+'">'+(g.active ? "إيقاف" : "تشغيل")+'</button>'+itemBtns("gate", g.name)+'</span>';
     }).join("");
   }
   $("#gateList").addEventListener("click", function(e){
@@ -1208,6 +1286,18 @@ dialog form{padding:16px;display:grid;gap:12px}
     e.preventDefault();
     var n = $("#newGate").value.trim(); if(!n) return;
     run("saveGate", TOKEN, n, true).then(function(d){ admin = d; drawAdmin(); $("#newGate").value = ""; toast("اتضافت بوابة " + n); refreshGates(); })
+      .catch(function(err){ toast(errMsg(err)); });
+  });
+  $("#outerList").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-outer]"); if(!b) return;
+    busy(b, true);
+    run("saveOuterGate", TOKEN, b.getAttribute("data-outer"), b.getAttribute("data-on") === "1").then(function(d){ admin = d; drawAdmin(); })
+      .catch(function(err){ toast(errMsg(err)); busy(b, false); });
+  });
+  $("#outerForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var n = $("#newOuter").value.trim(); if(!n) return;
+    run("saveOuterGate", TOKEN, n, true).then(function(d){ admin = d; drawAdmin(); $("#newOuter").value = ""; toast("اتضافت البوابة الخارجية " + n); })
       .catch(function(err){ toast(errMsg(err)); });
   });
   function refreshGates(){ run("whoami", TOKEN).then(function(r){
@@ -1275,6 +1365,13 @@ dialog form{padding:16px;display:grid;gap:12px}
     var role = $("#uRole").value, box = $("#uGates");
     var active = admin.gates.filter(function(g){ return g.active || selected.indexOf(g.name) >= 0; }).map(function(g){ return g.name; });
     if(role === "admin"){ $("#uGatesLbl").textContent = "البوابات"; box.innerHTML = '<span class="hint">الإدارة بتشوف كل البوابات.</span>'; return; }
+    if(role === "outer"){
+      var outs = (admin.outerGates || []).filter(function(g){ return g.active || selected.indexOf(g.name) >= 0; }).map(function(g){ return g.name; });
+      $("#uGatesLbl").textContent = "البوابة الخارجية (واحدة بس)";
+      box.innerHTML = outs.length ? outs.map(function(g){ return '<label><input type="radio" name="ug" value="'+esc(g)+'"'+(selected.indexOf(g) >= 0 ? " checked" : "")+'> '+esc(g)+'</label>'; }).join("")
+        : '<span class="hint">ضيف البوابات الخارجية الأول من كارت «البوابات الخارجية».</span>';
+      return;
+    }
     if(role === "gate"){
       $("#uGatesLbl").textContent = "البوابة (واحدة بس)";
       box.innerHTML = active.map(function(g){ return '<label><input type="radio" name="ug" value="'+esc(g)+'"'+(selected.indexOf(g) >= 0 ? " checked" : "")+'> '+esc(g)+'</label>'; }).join("");
@@ -1302,6 +1399,18 @@ dialog form{padding:16px;display:grid;gap:12px}
   }
   $("#addUserBtn").addEventListener("click", function(){ openUser(null); });
   $("#usersBody").addEventListener("click", function(e){
+    var del = e.target.closest("button[data-deluser]");
+    if(del){
+      var un = del.getAttribute("data-deluser"), uu = admin.users.filter(function(u){ return u.username === un; })[0];
+      ask({ title: "مسح حساب: " + (uu ? uu.name : un), ok: "مسح", danger: true,
+        text: "الحساب «" + un + "» هيتمسح ومش هيقدر يدخل تاني. الحركات اللي سجّلها بتفضل في السجل. لو عايز توقفه مؤقتًا افتح «تعديل» وشيل علامة «شغال»." })
+        .then(function(ok){
+          if(!ok) return; busy(del, true);
+          run("deleteUser", TOKEN, un).then(function(d){ admin = d; drawAdmin(); toast("اتمسح الحساب: " + un); })
+            .catch(function(err){ toast(errMsg(err)); busy(del, false); });
+        });
+      return;
+    }
     var b = e.target.closest("button[data-edit]"); if(!b) return;
     openUser(admin.users.filter(function(u){ return u.username === b.getAttribute("data-edit"); })[0]);
   });

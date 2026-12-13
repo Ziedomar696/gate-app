@@ -14,7 +14,9 @@ const GATES_SHEET = 'البوابات';
 const DEFAULT_GATES = ['Arezzo', 'Verona', 'Isola', 'Veneto'];
 const TOKEN_DAYS = 30;
 const ALERT_HOURS = 8;              // بعد كام ساعة جوه يتبعت تنبيه للإدارة
-const ROLES = { admin: 'الإدارة', manager: 'مدير', emaar: 'مشرف أمن إعمار', gate: 'فرد أمن' };
+const ROLES = { admin: 'الإدارة', manager: 'مدير', emaar: 'مشرف أمن إعمار', gate: 'فرد أمن', outer: 'بوابة خارجية' };
+// كل الأدوار (لـ الدوال اللي أي حساب يقدر يستخدمها، بما فيهم البوابات الخارجية)
+const ANY_ROLES = Object.keys(ROLES);
 // مين يقدر يمنع عربية / يفك المنع
 const BAN_ROLES = ['admin', 'emaar'];
 const REASONS_SHEET = 'أسباب الدخول';
@@ -111,6 +113,8 @@ HEADERS.forEach(function (h, i) { COL[h] = i; });
 let LOG_W = HEADERS.length;
 const U_HEADERS = ['اسم المستخدم', 'الاسم', 'الدور', 'البوابات', 'نشط', 'آخر دخول', 'تاريخ الإنشاء', 'salt', 'hash', 'ver', 'الإيميل'];
 const G_HEADERS = ['البوابة', 'نشطة'];
+// البوابات الخارجية (مداخل القرية): قايمة لوحدها، غير بوابات القطاعات
+const OUTER_SHEET = 'البوابات الخارجية';
 
 const GOV = {"01":"القاهرة","02":"الإسكندرية","03":"بورسعيد","04":"السويس","11":"دمياط","12":"الدقهلية","13":"الشرقية","14":"القليوبية","15":"كفر الشيخ","16":"الغربية","17":"المنوفية","18":"البحيرة","19":"الإسماعيلية","21":"الجيزة","22":"بني سويف","23":"الفيوم","24":"المنيا","25":"أسيوط","26":"سوهاج","27":"قنا","28":"أسوان","29":"الأقصر","31":"البحر الأحمر","32":"الوادي الجديد","33":"مطروح","34":"شمال سيناء","35":"جنوب سيناء","88":"مواليد خارج مصر"};
 // «المحافظة» اللي جاية من الرقم القومي = محافظة الميلاد، و«محافظة العنوان» = محافظة السكن (من آخر جزء في العنوان بعد آخر «-»).
@@ -389,6 +393,14 @@ function gatesSheet_() {
   });
 }
 
+function outerSheet_() { return ensureSheet_(OUTER_SHEET, G_HEADERS); }
+function outerGates_() {
+  const sh = outerSheet_(), n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, 2).getValues().filter(function (r) { return String(r[0]).trim(); })
+    .map(function (r) { return { name: String(r[0]).trim(), active: String(r[1]).trim() !== 'لا' }; });
+}
+
 function reasonsSheet_() {
   return ensureSheet_(REASONS_SHEET, ['السبب', 'نشط'], function (sh) {
     sh.getRange(2, 1, DEFAULT_REASONS.length, 2).setValues(DEFAULT_REASONS.map(function (r) { return [r, 'نعم']; }));
@@ -491,6 +503,8 @@ function auth_(token, roles) {
   const u = findUser_(f[0]);
   if (!u || !u.active || String(u.ver) !== f[2]) throw new Error('AUTH');
   if (roles && roles.indexOf(u.role) < 0) throw new Error('مش مسموح لحسابك بالعملية دي.');
+  // البوابة الخارجية بتشوف العربيات الممنوعة بس: أي دالة مش فاتحالها صراحةً مقفولة عليها
+  if (u.role === 'outer' && (!roles || roles.indexOf('outer') < 0)) throw new Error('مش مسموح لحسابك بالعملية دي.');
   return u;
 }
 
@@ -544,12 +558,12 @@ function login(username, password) {
 }
 
 function whoami(token) {
-  const u = auth_(token);
+  const u = auth_(token, ANY_ROLES);
   return { me: publicUser_(u), gates: myGates_(u), reasons: activeReasons_(), companies: activeCompanies_(), permitExempt: permitExempt_(), alertHours: ALERT_HOURS, addrGov: ADDR_GOV };
 }
 
 function changeMyPassword(token, oldPw, newPw) {
-  const u = auth_(token);
+  const u = auth_(token, ANY_ROLES);
   if (hash_(u.salt, oldPw) !== u.hash) throw new Error('كلمة السر الحالية غلط.');
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try { writeUser_({ username: u.username, name: u.name, role: u.role, gates: u.gates, active: true, password: newPw, email: u.email }, false); }
@@ -561,7 +575,7 @@ function changeMyPassword(token, oldPw, newPw) {
 
 function adminData(token) {
   auth_(token, ['admin']);
-  return { users: users_().map(publicUser_), gates: gates_(), reasons: reasons_(), companies: companies_(), roles: ROLES };
+  return { users: users_().map(publicUser_), gates: gates_(), outerGates: outerGates_(), reasons: reasons_(), companies: companies_(), roles: ROLES };
 }
 
 function saveUser(token, d) {
@@ -588,9 +602,11 @@ function writeUser_(d, isNew) {
   const role = roleKey_(d.role);
   const active = d.active !== false;
   let gates = (d.gates || []).map(function (g) { return String(g).trim(); }).filter(String);
-  const known = gates_().map(function (g) { return g.name; });
+  // البوابة الخارجية بتتختار من قايمة البوابات الخارجية، والباقي من بوابات القطاعات
+  const known = (role === 'outer' ? outerGates_() : gates_()).map(function (g) { return g.name; });
   gates = gates.filter(function (g) { return g === '*' || known.indexOf(g) >= 0; });
   if (role === 'admin') gates = ['*'];
+  if (role === 'outer' && (gates.length !== 1 || gates[0] === '*')) throw new Error('اختار البوابة الخارجية (واحدة بس).');
   if (role === 'gate' && (gates.length !== 1 || gates[0] === '*')) throw new Error('حساب البوابة لازم يبقى عليه بوابة واحدة بالظبط.');
   if ((role === 'manager' || role === 'emaar') && !gates.length) throw new Error('اختار بوابة واحدة على الأقل (أو كل البوابات).');
   if (gates.indexOf('*') >= 0) gates = ['*'];
@@ -655,6 +671,122 @@ function saveGate(token, name, active) {
     const i = gates_().map(function (g) { return g.name; }).indexOf(name);
     if (i >= 0) sh.getRange(i + 2, 2).setValue(active === false ? 'لا' : 'نعم');
     else sh.appendRow([name, 'نعم']);
+  } finally { lock.releaseLock(); }
+  return adminData(token);
+}
+
+function saveOuterGate(token, name, active) {
+  auth_(token, ['admin']);
+  name = clean_(name);
+  if (!name) throw new Error('اكتب اسم البوابة الخارجية.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = outerSheet_();
+    const i = outerGates_().map(function (g) { return g.name; }).indexOf(name);
+    if (i >= 0) sh.getRange(i + 2, 2).setValue(active === false ? 'لا' : 'نعم');
+    else sh.appendRow([name, 'نعم']);
+  } finally { lock.releaseLock(); }
+  return adminData(token);
+}
+
+// ---------- تعديل ومسح عناصر القوايم (البوابات / الخارجية / الأسباب / الشركات) ----------
+const LIST_KINDS = {
+  gate:    { sheet: function () { return gatesSheet_(); },     list: function () { return gates_(); },      col: 'القطاع',               label: 'البوابة' },
+  outer:   { sheet: function () { return outerSheet_(); },     list: function () { return outerGates_(); }, col: null,                   label: 'البوابة الخارجية' },
+  reason:  { sheet: function () { return reasonsSheet_(); },   list: function () { return reasons_(); },    col: 'سبب الدخول',           label: 'السبب' },
+  company: { sheet: function () { return companiesSheet_(); }, list: function () { return companies_(); },  col: 'الشركة / صاحب العمل', label: 'الشركة' }
+};
+function listKind_(kind) {
+  const k = LIST_KINDS[kind];
+  if (!k) throw new Error('نوع القايمة مش معروف.');
+  return k;
+}
+/** الحسابات اللي مربوطة بالبوابة دي (بوابات القطاعات للأدوار العادية، والخارجية لدور البوابة الخارجية). */
+function gateUsers_(kind, name) {
+  return users_().filter(function (u) {
+    if (kind === 'outer' ? u.role !== 'outer' : u.role === 'outer') return false;
+    return u.gates.indexOf(name) >= 0;
+  });
+}
+
+/** بيغيّر اسم عنصر، وبيغيّره كمان في الحسابات اللي عليه وفي الحركات القديمة في السجل. */
+function renameListItem(token, kind, oldName, newName) {
+  auth_(token, ['admin']);
+  const k = listKind_(kind);
+  oldName = String(oldName || '').trim(); newName = clean_(newName);
+  if (!newName) throw new Error('اكتب الاسم الجديد.');
+  if (newName === oldName) return adminData(token);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const names = k.list().map(function (g) { return g.name; });
+    const i = names.indexOf(oldName);
+    if (i < 0) throw new Error(k.label + ' «' + oldName + '» مش موجود.');
+    if (names.indexOf(newName) >= 0) throw new Error('فيه ' + k.label + ' بالاسم ده قبل كده.');
+    k.sheet().getRange(i + 2, 1).setValue(kind === 'company' ? "'" + newName : newName);
+
+    if (kind === 'gate' || kind === 'outer') {
+      dropUsersCache_();
+      const ush = usersSheet_();
+      gateUsers_(kind, oldName).forEach(function (u) {
+        const g = u.gates.map(function (x) { return x === oldName ? newName : x; });
+        ush.getRange(u.row, 4).setValue(g.join(','));
+      });
+      dropUsersCache_();
+    }
+    if (k.col && ss_().getSheetByName(LOG_SHEET)) {
+      const sh = logSheet_(), last = sh.getLastRow();
+      if (last > 1) sh.getRange(2, COL[k.col] + 1, last - 1, 1).createTextFinder(oldName).matchEntireCell(true).matchCase(true).replaceAllWith(newName);
+    }
+    if (kind === 'company') {
+      const ex = permitExempt_();
+      if (ex.indexOf(oldName) >= 0) PropertiesService.getScriptProperties().setProperty('PERMIT_EXEMPT',
+        JSON.stringify(ex.map(function (x) { return x === oldName ? newName : x; })));
+    }
+  } finally { lock.releaseLock(); }
+  return adminData(token);
+}
+
+/** بيمسح عنصر من القايمة. الحركات القديمة اللي عليه بتفضل زي ما هي. */
+function deleteListItem(token, kind, name) {
+  auth_(token, ['admin']);
+  const k = listKind_(kind);
+  name = String(name || '').trim();
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const i = k.list().map(function (g) { return g.name; }).indexOf(name);
+    if (i < 0) throw new Error(k.label + ' «' + name + '» مش موجود.');
+    if (kind === 'gate' || kind === 'outer') {
+      dropUsersCache_();
+      const us = gateUsers_(kind, name);
+      if (us.length) throw new Error(k.label + ' دي عليها حسابات: ' + us.map(function (u) { return u.name; }).join('، ') +
+        '. غيّر بواباتهم أو امسحهم الأول، أو أوقف البوابة بدل ما تمسحها.');
+    }
+    k.sheet().deleteRow(i + 2);
+    if (kind === 'company') {
+      const ex = permitExempt_();
+      if (ex.indexOf(name) >= 0) PropertiesService.getScriptProperties().setProperty('PERMIT_EXEMPT',
+        JSON.stringify(ex.filter(function (x) { return x !== name; })));
+    }
+  } finally { lock.releaseLock(); }
+  return adminData(token);
+}
+
+/** بيمسح حساب. الحركات اللي سجّلها بتفضل في السجل باسمه. */
+function deleteUser(token, username) {
+  const me = auth_(token, ['admin']);
+  username = String(username || '').trim().toLowerCase();
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    dropUsersCache_();
+    const t = findUser_(username);
+    if (!t) throw new Error('المستخدم مش موجود.');
+    if (t.username === me.username) throw new Error('مش ينفع تمسح حسابك وانت داخل بيه.');
+    if (t.role === 'admin' && t.active) {
+      const others = users_().filter(function (u) { return u.role === 'admin' && u.active && u.username !== t.username; });
+      if (!others.length) throw new Error('لازم يفضل حساب إدارة واحد على الأقل شغال.');
+    }
+    usersSheet_().deleteRow(t.row);
+    dropUsersCache_();
   } finally { lock.releaseLock(); }
   return adminData(token);
 }
@@ -1139,9 +1271,9 @@ function activeBan_(plate) {
 }
 function pubBan_(b) { return b ? { plate: b.plate, reason: b.reason, by: b.by, date: b.date } : null; }
 /** فرد الأمن بيسأل: العربية دي ممنوعة؟ */
-function checkPlate(token, plate) { auth_(token); return pubBan_(activeBan_(plate)); }
+function checkPlate(token, plate) { auth_(token, ANY_ROLES); return pubBan_(activeBan_(plate)); }
 function bannedList(token) {
-  auth_(token, ['admin', 'manager', 'emaar']);
+  auth_(token, ['admin', 'manager', 'emaar', 'outer']);
   return bans_().filter(function (b) { return b.active; }).reverse().map(pubBan_);
 }
 function banCar(token, plate, reason) {
