@@ -31,6 +31,10 @@
   input{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);direction:ltr;text-align:left}
   button{font:inherit;font-weight:700;width:100%;padding:12px;border:0;border-radius:8px;background:var(--brand);color:#fff;cursor:pointer}
   .err{color:#B3261E;font-size:13px;min-height:1.2em}
+  #reload{position:fixed;left:max(10px,env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:3;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:var(--brand);color:#fff;opacity:.6;display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.25);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  #reload:active,#reload.busy{opacity:1}
+  #reload svg{width:22px;height:22px}
+  #reload.busy svg{animation:sp .8s linear infinite}
 </style>
 </head>
 <body>
@@ -67,6 +71,7 @@
   </form>
 </div>
 
+<button type="button" id="reload" aria-label="تحديث الصفحة" title="تحديث" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg></button>
 <iframe id="frame" title="سجل بوابة الأفراد" allow="camera; clipboard-write" hidden></iframe>
 
 <script>
@@ -113,6 +118,16 @@ var APP_URL = "https://script.google.com/macros/s/AKfycby6BCjun92tsRECBkddopAX5H
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
   }
+})();
+</script>
+
+<script>
+// زرار التحديث: بيعيد تحميل الصفحة كلها (بياخد أحدث نسخة من البرنامج)
+(function(){
+  var b = document.getElementById("reload"), f = document.getElementById("frame");
+  new MutationObserver(function(){ b.hidden = f.hidden; }).observe(f, {attributes:true, attributeFilter:["hidden"]});
+  b.hidden = f.hidden;
+  b.addEventListener("click", function(){ b.classList.add("busy"); location.reload(); });
 })();
 </script>
 </body>
