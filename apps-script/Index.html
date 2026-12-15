@@ -310,6 +310,7 @@ dialog form{padding:16px;display:grid;gap:12px}
               <label class="f wide">رقم اللوحة (حروف وأرقام)<input id="plate" placeholder="م س ع 1234" autocomplete="off"></label>
             </div>
             <div class="permit bad" id="plateBan" hidden role="alert"><span style="font-size:28px">🚫</span><div><b class="t" id="plateBanT"></b><div class="sub" id="plateBanS"></div></div></div>
+            <div class="permit ok" id="knownBox" hidden role="status"><span style="font-size:28px">📋</span><div><b class="t">العربية دي مسجلة عند الإدارة</b><div class="sub" id="knownSub"></div><div id="knownBtns" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div></div></div>
           </div>
         </section>
         <div class="dupe" id="dupe" hidden></div>
@@ -451,6 +452,24 @@ dialog form{padding:16px;display:grid;gap:12px}
       <p class="hint">زي ناس الملاك. لو فرد الأمن اختار واحدة منهم في خانة الشركة والرقم القومي مش موجود في سيستم الايديهات، بيقدر يسجّله. لكن لو الرقم موجود والتصريح منتهي أو مستبعد، بيتمنع برضو.</p>
       <div class="gate-list" id="exemptList"></div>
       <div class="bar-row"><label class="f grow">ضيف تبعية<select id="exemptAdd"></select></label><button class="solid" type="button" id="exemptBtn">إضافة</button></div>
+    </section>
+    <section class="card">
+      <h2>🚗 العربيات المسجلة (من غير بطاقة)</h2>
+      <p class="hint">للمفوّضين والزراعيين والسواقين التابعين للوحدات اللي مش بيطلّعوا بطاقتهم: سجّل العربية وبيانات صاحبها هنا، ولما فرد الأمن يصوّر النمرة أو يكتبها، البيانات بتتملي لوحدها ويراجعها ويسجّل. الحركة بتتعلّم «من بيانات العربية المسجلة (من غير بطاقة)». العربية الواحدة ممكن يبقى عليها أكتر من شخص.</p>
+      <form id="knownForm" class="fields">
+        <input type="hidden" id="kRow">
+        <label class="f">رقم اللوحة<input id="kPlate" placeholder="م س ع 1234" autocomplete="off"></label>
+        <label class="f wide">الاسم بالكامل<input id="kName"></label>
+        <label class="f">الرقم القومي<input id="kNid" inputmode="numeric" maxlength="20" class="num" style="text-align:right"></label>
+        <label class="f wide">العنوان<input id="kAddress" placeholder="القرية / الشارع - المركز - المحافظة"></label>
+        <label class="f">محافظة العنوان<select id="kAddrGov"></select></label>
+        <label class="f">رايح فين (الوحدة)<input id="kDest" placeholder="مثال: فيلا 42"></label>
+        <label class="f">سبب الدخول<select id="kReason"></select></label>
+        <label class="f">الشركة / صاحب العمل<select id="kCompany"></select></label>
+        <label class="f wide">ملاحظات<input id="kNotes"></label>
+        <div class="actions wide"><button class="solid" type="submit" id="kSave">إضافة العربية</button><button class="ghost" type="button" id="kCancel" hidden>إلغاء التعديل</button></div>
+      </form>
+      <div id="knownList" style="margin-top:10px"></div>
     </section>
     <section class="card">
       <h2>الشركات / المقاولين</h2>
@@ -893,9 +912,37 @@ dialog form{padding:16px;display:grid;gap:12px}
   // ---------- العربيات الممنوعة ----------
   var CARBAN = null, banT = null, banSeq = 0;
   function plateKey(p){ return plateNorm(p).replace(/\s+/g, ""); }
+  // ---------- العربيات المسجلة عند الإدارة: البيانات بتتملي من النمرة ----------
+  var KNOWN = [], FROMCAR = "";
+  function knownLookup(p, seq){
+    run("carLookup", TOKEN, p).then(function(list){
+      if(seq !== banSeq) return;
+      KNOWN = list || [];
+      $("#knownBox").hidden = !KNOWN.length;
+      if(!KNOWN.length) return;
+      $("#knownSub").textContent = KNOWN.length === 1 ? "البيانات اتملت من الإدارة — راجعها مع الشخص وسجّل." : "عليها " + KNOWN.length + " أشخاص — اختار مين اللي معاه العربية:";
+      $("#knownBtns").innerHTML = KNOWN.map(function(k, i){ return '<button class="sm" type="button" data-known="'+i+'">'+esc(k.name)+(k.reason ? ' · '+esc(k.reason) : "")+'</button>'; }).join("");
+      if(KNOWN.length === 1 && !$("#name").value.trim()) fillKnown(0);
+    }).catch(function(){});
+  }
+  function fillKnown(i){
+    var k = KNOWN[i]; if(!k) return;
+    $("#name").value = k.name; $("#nid").value = k.nid; $("#address").value = k.address;
+    if(k.addrGov) $("#addrGov").value = k.addrGov;
+    $("#dest").value = k.dest || $("#dest").value;
+    if(k.reason) fillReasons($("#reason"), $("#reasonOther"), k.reason);
+    if(k.company) fillCompanies($("#company"), $("#companyOther"), k.company);
+    if(k.notes && !$("#notes").value.trim()) $("#notes").value = k.notes;
+    ["nid","address"].forEach(function(id){ $("#"+id).dispatchEvent(new Event("input")); });
+    ["name","nid","address","addrGov","dest","reason","company"].forEach(function(id){ try { reqMark(id, false); } catch(e){} });
+    FROMCAR = plateKey($("#plate").value) + "|" + k.nid;
+    toast("اتملت بيانات " + k.name + " من العربية المسجلة. راجعها وسجّل.");
+  }
+  $("#knownBtns").addEventListener("click", function(e){ var b = e.target.closest("button[data-known]"); if(b) fillKnown(+b.getAttribute("data-known")); });
   function plateBanCheck(){
     var p = plateNorm($("#plate").value), seq = ++banSeq;
-    if(!$("#hasCar").checked || !/\d/.test(p) || !/[ء-ي]/.test(p)){ CARBAN = null; $("#plateBan").hidden = true; return; }
+    if(!$("#hasCar").checked || !/\d/.test(p) || !/[ء-ي]/.test(p)){ CARBAN = null; $("#plateBan").hidden = true; $("#knownBox").hidden = true; KNOWN = []; return; }
+    knownLookup(p, seq);
     run("checkPlate", TOKEN, p).then(function(b){
       if(seq !== banSeq) return;
       CARBAN = b; $("#plateBan").hidden = !b;
@@ -971,6 +1018,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     $("#plate").value = ""; CARBAN = null; $("#plateBan").hidden = true;
     var th = $("#carThumb"); th.style.backgroundImage = ""; th.textContent = "مفيش صورة";
     $("#carRawBox").hidden = true; $("#hasCar").checked = false; $("#carFields").hidden = true;
+    $("#knownBox").hidden = true; KNOWN = []; FROMCAR = "";
     carStatus("أو اكتب رقم اللوحة بإيدك.");
   }
 
@@ -1003,6 +1051,7 @@ dialog form{padding:16px;display:grid;gap:12px}
       entry.plate = plateNorm($("#plate").value);
       if(!/\d/.test(entry.plate) || !/[ء-ي]/.test(entry.plate)){ toast("اكتب رقم اللوحة كامل (حروف وأرقام)، أو شيل علامة «معاه مركبة»."); $("#plate").focus(); return; }
     }
+    entry.fromCar = !!entry.plate && FROMCAR === plateKey(entry.plate) + "|" + cleanNid(entry.nid);
     if(entry.plate && CARBAN && plateKey(CARBAN.plate) === plateKey(entry.plate)){ toast("🚫 العربية " + CARBAN.plate + " ممنوعة من دخول القطاعات" + (CARBAN.reason ? " (" + CARBAN.reason + ")" : "") + "."); $("#plate").focus(); return; }
     if(!entry.sector){ toast("مفيش بوابة متاحة لحسابك. كلّم الإدارة."); return; }
     var missing = REQ.filter(function(k){ var bad = !reqOk(k); reqMark(k, bad); return bad; });
@@ -1260,7 +1309,43 @@ dialog form{padding:16px;display:grid;gap:12px}
   }
   ["#gateList", "#outerList", "#reasonList", "#companyList"].forEach(function(id){ $(id).addEventListener("click", listAction); });
   function gatesLabel(g){ return g.indexOf("*") >= 0 ? "كل البوابات" : g.join("، "); }
+  function kReset(){ ["kRow","kPlate","kName","kNid","kAddress","kDest","kNotes"].forEach(function(id){ $("#"+id).value = ""; }); fillAddrGov($("#kAddrGov"), ""); fillReasons($("#kReason"), $("#reasonOther"), ""); fillCompanies($("#kCompany"), $("#companyOther"), ""); $("#kSave").textContent = "إضافة العربية"; $("#kCancel").hidden = true; }
+  function drawKnown(){
+    var list = admin.knownCars || [];
+    if(!$("#kReason").options.length) kReset();
+    $("#knownList").innerHTML = list.length ? '<div style="overflow:auto"><table><thead><tr><th>اللوحة</th><th>الاسم</th><th>الرقم القومي</th><th>رايح فين</th><th>السبب</th><th>التبعية</th><th></th></tr></thead><tbody>' + list.map(function(k){
+      return '<tr><td>'+esc(k.plate)+'</td><td>'+esc(k.name)+'</td><td class="num">'+esc(k.nid)+'</td><td>'+esc(k.dest || "—")+'</td><td>'+esc(k.reason || "—")+'</td><td>'+esc(k.company || "—")+'</td>' +
+        '<td style="display:flex;gap:6px"><button class="sm" type="button" data-kedit="'+k.row+'">تعديل</button><button class="sm danger" type="button" data-kdel="'+k.row+'">مسح</button></td></tr>';
+    }).join("") + '</tbody></table></div>' : '<div class="hint">لسه مفيش عربيات مسجلة.</div>';
+  }
+  $("#knownList").addEventListener("click", function(e){
+    var ed = e.target.closest("button[data-kedit]"), del = e.target.closest("button[data-kdel]");
+    if(ed){
+      var k = (admin.knownCars || []).filter(function(x){ return x.row === +ed.getAttribute("data-kedit"); })[0]; if(!k) return;
+      $("#kRow").value = k.row; $("#kPlate").value = k.plate; $("#kName").value = k.name; $("#kNid").value = k.nid; $("#kAddress").value = k.address; $("#kDest").value = k.dest; $("#kNotes").value = k.notes;
+      fillAddrGov($("#kAddrGov"), k.addrGov); fillReasons($("#kReason"), $("#reasonOther"), k.reason); fillCompanies($("#kCompany"), $("#companyOther"), k.company);
+      $("#kSave").textContent = "حفظ التعديل"; $("#kCancel").hidden = false; $("#kPlate").focus();
+      return;
+    }
+    if(del){
+      var kk = (admin.knownCars || []).filter(function(x){ return x.row === +del.getAttribute("data-kdel"); })[0]; if(!kk) return;
+      ask({ title: "مسح العربية " + kk.plate + " — " + kk.name, ok: "مسح", danger: true, text: "البيانات مش هتتملي تاني من النمرة دي للشخص ده. الحركات القديمة بتفضل زي ما هي." }).then(function(ok){
+        if(!ok) return; busy(del, true);
+        run("deleteKnownCar", TOKEN, kk.row).then(function(d){ admin = d; drawAdmin(); toast("اتمسحت."); }).catch(function(err){ toast(errMsg(err)); busy(del, false); });
+      });
+    }
+  });
+  $("#kCancel").addEventListener("click", kReset);
+  $("#kPlate").addEventListener("blur", function(e){ e.target.value = plateNorm(e.target.value); });
+  $("#knownForm").addEventListener("submit", function(e){
+    e.preventDefault();
+    var d = { row: $("#kRow").value, plate: $("#kPlate").value, name: $("#kName").value, nid: cleanNid($("#kNid").value), address: $("#kAddress").value, addrGov: $("#kAddrGov").value,
+      dest: $("#kDest").value, reason: $("#kReason").value, company: $("#kCompany").value, notes: $("#kNotes").value };
+    var b = $("#kSave"); busy(b, true);
+    run("saveKnownCar", TOKEN, d).then(function(r){ admin = r; kReset(); drawAdmin(); toast("اتحفظت العربية."); }).catch(function(err){ toast(errMsg(err)); }).then(function(){ busy(b, false); });
+  });
   function drawAdmin(){
+    try { drawKnown(); } catch(e){}
     $("#usersBody").innerHTML = admin.users.map(function(u){
       return "<tr><td>"+esc(u.name)+"</td><td class=\"num\">"+esc(u.username)+"</td><td>"+esc(ROLE_LABEL[u.role])+"</td><td>"+esc(gatesLabel(u.gates))+"</td>" +
         "<td>"+(u.active ? '<span class="pill in">شغال</span>' : '<span class="pill off">موقوف</span>')+"</td><td class=\"num\">"+esc(u.lastLogin || "—")+"</td>" +

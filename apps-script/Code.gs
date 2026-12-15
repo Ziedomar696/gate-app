@@ -575,7 +575,7 @@ function changeMyPassword(token, oldPw, newPw) {
 
 function adminData(token) {
   auth_(token, ['admin']);
-  return { users: users_().map(publicUser_), gates: gates_(), outerGates: outerGates_(), reasons: reasons_(), companies: companies_(), roles: ROLES };
+  return { users: users_().map(publicUser_), gates: gates_(), outerGates: outerGates_(), reasons: reasons_(), companies: companies_(), roles: ROLES, knownCars: knownCars_() };
 }
 
 function saveUser(token, d) {
@@ -1077,7 +1077,9 @@ function saveEntry(token, e) {
     row[COL['رايح فين']] = clean_(e.dest);
     row[COL['سبب الدخول']] = clean_(e.reason);
     row[COL['الشركة / صاحب العمل']] = clean_(e.company);
-    row[COL['ملاحظات']] = clean_(e.notes);
+    // البيانات اتملت من عربية مسجلة عند الإدارة (الشخص ما طلّعش بطاقته): بنتأكد إنها فعلاً من الكشف وبنعلّمها
+    const fromCar = e.fromCar && e.plate && carLookup_(e.plate).some(function (k) { return k.nid === nid; });
+    row[COL['ملاحظات']] = (fromCar ? '📋 من بيانات العربية المسجلة (من غير بطاقة)' + (clean_(e.notes) ? ' — ' : '') : '') + clean_(e.notes);
     row[COL['التاريخ']] = dayKey_(now);
     row[COL['وقت الدخول']] = hm_(now);
     row[COL['فرد الأمن (دخول)']] = guard;
@@ -1554,3 +1556,54 @@ function shiftDay_(key, n) {
 }
 function dur_(a, b) { const m = Math.max(0, Math.round((b - a) / 60000)); return Math.floor(m / 60) + ':' + pad_(m % 60); }
 function unique_(a) { const o = {}; a.forEach(function (x) { if (x) o[x] = 1; }); return Object.keys(o).sort(); }
+
+// ================================================================ العربيات المسجلة عند الإدارة
+// مفوّض / زراعي / سواق تابع لوحدة مش بيطلّع بطاقته: الإدارة بتسجّل عربيته وبياناته، وفرد الأمن يصوّر النمرة فالبيانات تتملي.
+const KNOWN_SHEET = 'العربيات المسجلة';
+const K_HEADERS = ['رقم اللوحة', 'الاسم', 'الرقم القومي', 'العنوان', 'محافظة العنوان', 'رايح فين', 'سبب الدخول', 'الشركة / صاحب العمل', 'ملاحظات', 'أضافها', 'التاريخ'];
+function knownSheet_() { return ensureSheet_(KNOWN_SHEET, K_HEADERS); }
+function knownCars_() {
+  const sh = knownSheet_(), n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, K_HEADERS.length).getValues().map(function (r, i) {
+    return { row: i + 2, plate: String(r[0]).trim(), name: String(r[1]).trim(), nid: digits_(r[2]), address: String(r[3] || ''), addrGov: String(r[4] || ''),
+      dest: String(r[5] || ''), reason: String(r[6] || ''), company: String(r[7] || ''), notes: String(r[8] || ''), by: String(r[9] || ''), date: String(r[10] || '').replace(/^'/, '') };
+  }).filter(function (k) { return k.plate && k.name; });
+}
+function carLookup_(plate) {
+  const k = plateKey_(plate);
+  if (!k) return [];
+  return knownCars_().filter(function (x) { return plateKey_(x.plate) === k; });
+}
+/** لفرد الأمن: العربية دي مسجلة؟ بيرجع بيانات الناس اللي عليها (ممكن أكتر من واحد). */
+function carLookup(token, plate) {
+  auth_(token, ['admin', 'manager', 'emaar', 'gate']);
+  return carLookup_(plate).map(function (x) { return { name: x.name, nid: x.nid, address: x.address, addrGov: x.addrGov, dest: x.dest, reason: x.reason, company: x.company, notes: x.notes }; });
+}
+function saveKnownCar(token, d) {
+  const u = auth_(token, ['admin']);
+  d = d || {};
+  const plate = plateNorm_(d.plate), name = clean_(d.name), nid = digits_(d.nid);
+  if (!/\d/.test(plate) || !/[ء-ي]/.test(plate)) throw new Error('اكتب رقم اللوحة كامل (حروف وأرقام).');
+  if (nameWords_(name) < 3) throw new Error('اكتب الاسم ثلاثي على الأقل.');
+  if (!parseNid_(nid)) throw new Error('الرقم القومي لازم يكون ١٤ رقم صحيح.');
+  if (!clean_(d.address)) throw new Error('اكتب العنوان.');
+  const row = [plate, name, "'" + nid, clean_(d.address), clean_(d.addrGov), clean_(d.dest), clean_(d.reason), clean_(d.company), clean_(d.notes), u.name, "'" + dayKey_(new Date())];
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = knownSheet_(), list = knownCars_();
+    const same = list.filter(function (x) { return d.row ? x.row === Number(d.row) : (plateKey_(x.plate) === plateKey_(plate) && x.nid === nid); })[0];
+    if (same) sh.getRange(same.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+  } finally { lock.releaseLock(); }
+  return adminData(token);
+}
+function deleteKnownCar(token, row) {
+  auth_(token, ['admin']);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const x = knownCars_().filter(function (k) { return k.row === Number(row); })[0];
+    if (!x) throw new Error('العربية دي مش موجودة. حدّث الصفحة.');
+    knownSheet_().deleteRow(x.row);
+  } finally { lock.releaseLock(); }
+  return adminData(token);
+}
