@@ -559,7 +559,8 @@ function login(username, password) {
 
 function whoami(token) {
   const u = auth_(token, ANY_ROLES);
-  return { me: publicUser_(u), gates: myGates_(u), reasons: activeReasons_(), companies: activeCompanies_(), permitExempt: permitExempt_(), alertHours: ALERT_HOURS, addrGov: ADDR_GOV };
+  // دخول متجدد: كل ما البرنامج يفتح بياخد توكن جديد (٣٠ يوم من النهارده) فمش هيخرج طول ما بيستخدمه
+  return { token: makeToken_(u), me: publicUser_(u), gates: myGates_(u), reasons: activeReasons_(), companies: activeCompanies_(), permitExempt: permitExempt_(), alertHours: ALERT_HOURS, addrGov: ADDR_GOV };
 }
 
 function changeMyPassword(token, oldPw, newPw) {

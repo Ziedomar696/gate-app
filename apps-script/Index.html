@@ -585,6 +585,9 @@ dialog form{padding:16px;display:grid;gap:12px}
   function isLate(e){ return !e.outMs && e.inMs && Date.now() - e.inMs > ALERT_H * 3600e3; }
 
   var TOKEN = store.get("gate.token");
+  // الآيفون بيمسح تخزين البرنامج اللي جوه الـ iframe، فبنحفظ الدخول كمان في صفحة التطبيق اللي على GitHub
+  var WRAP = "https://ziedomar696.github.io";
+  function saveTok(t){ store.set("gate.token", t || ""); try { if(window.top !== window) window.top.postMessage({ gt: "tok", v: t || "" }, WRAP); } catch(e){} }
   var ME = null, MYGATES = [];
   var state = { inside: [], day: [], todayCount: 0, today: "" };
   var admin = { users: [], gates: [] };
@@ -651,13 +654,13 @@ dialog form{padding:16px;display:grid;gap:12px}
     if(f) setTimeout(function(){ f.focus(); }, 50);
   }
   function logout(){
-    TOKEN = ""; ME = null; store.set("gate.token", "");
+    TOKEN = ""; ME = null; saveTok("");
     clearInterval(timer);
     $("#lgPass").value = "";
     run("needsSetup").then(function(n){ showLock(n ? "setup" : "login"); }).catch(function(){ showLock("login"); });
   }
   function signedIn(r){
-    TOKEN = r.token || TOKEN; store.set("gate.token", TOKEN);
+    TOKEN = r.token || TOKEN; saveTok(TOKEN);
     ME = r.me; MYGATES = r.gates || [];
     if(r.reasons) REASONS = r.reasons; if(r.companies) COMPANIES = r.companies; if(r.permitExempt) EXEMPT = r.permitExempt; if(r.alertHours) ALERT_H = r.alertHours; setAddrGovs(r.addrGov);
     start();
@@ -686,7 +689,7 @@ dialog form{padding:16px;display:grid;gap:12px}
     if(e.submitter && e.submitter.value === "cancel") return;
     e.preventDefault();
     run("changeMyPassword", TOKEN, $("#pwOld").value, $("#pwNew").value).then(function(t){
-      TOKEN = t; store.set("gate.token", t); $("#pwDlg").close(); toast("اتغيّرت كلمة السر.");
+      TOKEN = t; saveTok(t); $("#pwDlg").close(); toast("اتغيّرت كلمة السر.");
     }).catch(function(err){ $("#pwMsg").textContent = errMsg(err); });
   });
 
@@ -1523,10 +1526,27 @@ dialog form{padding:16px;display:grid;gap:12px}
   });
 
   // ================================================================ boot
-  if(TOKEN){
-    run("whoami", TOKEN).then(signedIn).catch(function(){ logout(); });
-  } else {
-    run("needsSetup").then(function(n){ showLock(n ? "setup" : "login"); }).catch(function(err){ showLock("login"); $("#lgMsg").textContent = errMsg(err); });
+  // الخروج بيحصل بس لو الدخول نفسه انتهى (AUTH). لو النت أو السيرفر وقع لحظة، بنحاول تاني من غير ما نمسح الدخول
+  function boot(){
+    if(!TOKEN){ run("needsSetup").then(function(n){ showLock(n ? "setup" : "login"); }).catch(function(err){ showLock("login"); $("#lgMsg").textContent = errMsg(err); }); return; }
+    run("whoami", TOKEN).then(signedIn).catch(function(err){
+      var m = (err && err.message) || String(err || "");
+      if(/\bAUTH\b/.test(m)) { logout(); return; }
+      showLock(""); $("#lockSub").textContent = "النت أو السيرفر مش متاح دلوقتي… بيحاول تاني";
+      setTimeout(boot, 5000);
+    });
+  }
+  if(TOKEN || window.top === window) boot();
+  else {
+    // مفيش دخول محفوظ هنا: نسأل صفحة التطبيق اللي على GitHub لو محفوظ عندها
+    var bootT = setTimeout(boot, 1500);
+    window.addEventListener("message", function h(e){
+      if(e.origin !== WRAP || !e.data || e.data.gt !== "tok") return;
+      window.removeEventListener("message", h); clearTimeout(bootT);
+      if(e.data.v){ TOKEN = e.data.v; store.set("gate.token", TOKEN); }
+      boot();
+    });
+    try { window.top.postMessage({ gt: "get" }, WRAP); } catch(e){ clearTimeout(bootT); boot(); }
   }
 })();
 </script>

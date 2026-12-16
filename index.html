@@ -113,6 +113,14 @@ var APP_URL = "https://script.google.com/macros/s/AKfycby6BCjun92tsRECBkddopAX5H
   window.addEventListener("online", function(){ if (url && document.getElementById("frame").hidden) open(); });
   window.addEventListener("offline", function(){ if (document.getElementById("frame").hidden) show("offline"); });
 
+  // الدخول بيتحفظ هنا كمان: الآيفون بيمسح تخزين البرنامج اللي جوه الـ iframe، بس تخزين الصفحة دي ثابت
+  var TOK = "gate.token";
+  window.addEventListener("message", function(e){
+    if (!/^https:\/\/[\w-]+\.googleusercontent\.com$/.test(e.origin) || !e.data || typeof e.data !== "object") return;
+    if (e.data.gt === "tok") { try { if (e.data.v) localStorage.setItem(TOK, String(e.data.v)); else localStorage.removeItem(TOK); } catch(err){} }
+    if (e.data.gt === "get" && e.source) { var v = ""; try { v = localStorage.getItem(TOK) || ""; } catch(err){} e.source.postMessage({ gt: "tok", v: v }, e.origin); }
+  });
+
   if (url) open(); else show("setup");
 
   if ("serviceWorker" in navigator) {
